@@ -57,7 +57,7 @@
 ## 产物
 
 - [中文阶段归档总结](20261016_exclusive_stage_summary.md)
-- [八页PDF图集](20261016_exclusive_figures.pdf)
+- [七页PDF图集](20261016_exclusive_figures.pdf)
 - [小型结果与诊断表](20261016_exclusive_tables/)
 - [输入与一致性核验](20261016_exclusive_audit.json)
 

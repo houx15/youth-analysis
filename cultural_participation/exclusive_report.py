@@ -159,15 +159,6 @@ def figures(data,sample):
                 ax.plot(a['mean']/divisor,np.arange(5)+(i-.5)*.18,marker=MARKERS[sex],color=COLORS[sex],ls=['-','--'][j])
         ax.set_yticks(range(5),LABELS);ax.set_xlabel(label);style(ax)
     yield '07_intervals',finish(fig,'Repost intervals | User-weighted annual means, matched sample','Solid: full; dashed: 250. Arithmetic means and mean log intervals reveal different parts of a long-tailed distribution.')
-    fig,axes=plt.subplots(1,2,figsize=(11,4.7))
-    a=sample['age_distribution']
-    for sex in ['m','f']:
-        d=a[a.gender==sex];axes[0].plot(d.age,d.n_users/d.n_users.sum()*100,color=COLORS[sex],marker=MARKERS[sex],label=sex)
-    axes[0].set_xlabel('2020 - recorded birth year (UNVERIFIED)');axes[0].set_ylabel('Within-gender percent');axes[0].legend();style(axes[0])
-    b=sample['stratified_balance'];b=b[(b.stratum=='age_group')&(b['sample']=='matched')]
-    for variable,g in b.groupby('variable'):axes[1].plot(g.level,g.smd,marker='o',label=variable)
-    axes[1].axhline(.1,color='gray',ls='--');axes[1].axhline(-.1,color='gray',ls='--');axes[1].set_ylabel('Within-group log-activity SMD');axes[1].legend(fontsize=8);style(axes[1])
-    yield '08_age_diagnostic',finish(fig,'Age diagnostics | Sample provenance unresolved','All 225,339 users have recorded ages 0-16. Verify upstream selection and birthday semantics before generalizing any result.')
 
 
 def md(df):
@@ -267,7 +258,7 @@ def main():
 ## 产物
 
 - [中文阶段归档总结]({a.date}_exclusive_stage_summary.md)
-- [八页PDF图集]({a.date}_exclusive_figures.pdf)
+- [七页PDF图集]({a.date}_exclusive_figures.pdf)
 - [小型结果与诊断表]({a.date}_exclusive_tables/)
 - [输入与一致性核验]({a.date}_exclusive_audit.json)
 
