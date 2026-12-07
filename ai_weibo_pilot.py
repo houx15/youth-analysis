@@ -23,6 +23,7 @@ import os
 import re
 import time
 from collections import Counter
+from datetime import datetime
 
 import fastparquet
 import fire
@@ -232,6 +233,79 @@ def pilot_single_date(date_str: str) -> dict:
     return result
 
 
+def _short(text, n=140):
+    text = str(text).replace("\n", " ").strip()
+    return text if len(text) <= n else text[:n] + "…"
+
+
+def inspect_single_date(date_str: str, top_groups: int = 10, top_users: int = 3, sora_samples: int = 30):
+    """
+    把可疑样本打印到作业日志（不写入任何 JSON）：重复文本最多的组、发帖最多的用户的全部 AI 帖子、
+    以及被 V2 删除规则剔除的 sora 帖子样本。用户ID 以排名代替。
+    """
+    temp_files = sorted(glob.glob(os.path.join(INPUT_DIR, f"{date_str}.parquet.temp_*")))
+    if not temp_files:
+        raise FileNotFoundError(f"未找到 {date_str} 的临时文件: {INPUT_DIR}")
+    union_pattern = build_pattern(list(dict.fromkeys(KEYWORDS_V1 + KEYWORDS_V2)))
+    v2_pattern = re.compile(build_pattern(KEYWORDS_V2))
+    v1_pattern = re.compile(build_pattern(KEYWORDS_V1))
+    sora_pattern = re.compile(keyword_regex("sora"))
+    cols = ["weibo_id", "user_id", "user_type", "is_retweet", "weibo_content", "time_stamp", "region_name"]
+
+    parts = []
+    for temp_file in temp_files:
+        df = pd.read_parquet(temp_file, columns=cols, engine="fastparquet")
+        hit = df["weibo_content"].astype(str).str.lower().str.contains(union_pattern, na=False, regex=True)
+        cand = df[hit]
+        del df
+        if len(cand):
+            parts.append(cand.assign(cleaned=cand["weibo_content"].apply(clean_content).astype(str).str.strip()))
+    cand = pd.concat(parts, ignore_index=True).drop_duplicates(subset=["weibo_id"])
+    low = cand["cleaned"].str.lower()
+    v2 = cand[low.apply(lambda s: bool(v2_pattern.search(s)))].copy()
+    sora_only = cand[low.apply(lambda s: bool(sora_pattern.search(s)) and not v2_pattern.search(s))]
+
+    def when(ts):
+        try:
+            return datetime.fromtimestamp(float(ts)).strftime("%H:%M")
+        except (TypeError, ValueError):
+            return "??:??"
+
+    print(f"\n{'=' * 100}\n{date_str}: V2 帖子 {len(v2)} 条")
+
+    long_text = v2[v2["cleaned"].str.len() >= DUP_MIN_CHARS]
+    groups = long_text.groupby("cleaned").agg(
+        n_posts=("weibo_id", "size"), n_users=("user_id", "nunique"),
+        user_types=("user_type", lambda s: {k: int(v) for k, v in s.astype(str).value_counts().head(3).items()}),
+        retweet_share=("is_retweet", lambda s: round(float((s.astype(str) == "1").mean()), 2)),
+    ).sort_values("n_posts", ascending=False).head(top_groups)
+    print(f"\n--- 重复文本最多的 {top_groups} 组 ---")
+    for rank, (text, g) in enumerate(groups.iterrows(), 1):
+        print(f"[{rank}] {g.n_posts} 条 / {g.n_users} 个用户 / 带评论转发比例 {g.retweet_share} / user_type {g.user_types}")
+        print(f"    {_short(text, 300)}")
+
+    counts = v2.groupby("user_id").size().sort_values(ascending=False).head(top_users)
+    for rank, (uid, n) in enumerate(counts.items(), 1):
+        posts = v2[v2["user_id"] == uid].sort_values("time_stamp")
+        utype = posts["user_type"].astype(str).value_counts().index[0]
+        region = posts["region_name"].astype(str).value_counts().index[0]
+        print(f"\n--- 发帖第 {rank} 多的用户：{n} 条，user_type={utype}，IP={region} ---")
+        for _, p in posts.iterrows():
+            rt = "转" if str(p.is_retweet) == "1" else "原"
+            print(f"  {when(p.time_stamp)} [{rt}] {_short(p.cleaned)}")
+
+    print(f"\n--- 只命中 sora（V2 删除）的帖子：共 {len(sora_only)} 条，随机 {min(sora_samples, len(sora_only))} 条 ---")
+    for _, p in sora_only.sample(min(sora_samples, len(sora_only)), random_state=0).iterrows():
+        print(f"  {_short(p.cleaned)}")
+
+
+def inspect(dates="2024-06-10,2025-03-01", top_groups=10, top_users=3, sora_samples=30):
+    """打印可疑样本到作业日志（仅供在服务器上人工查看）"""
+    date_list = [str(d).strip() for d in dates] if isinstance(dates, (list, tuple)) else [d.strip() for d in str(dates).split(",") if d.strip()]
+    for date_str in date_list:
+        inspect_single_date(date_str, top_groups=top_groups, top_users=top_users, sora_samples=sora_samples)
+
+
 def run(dates="2024-06-10,2025-03-01"):
     """
     Args:
@@ -246,4 +320,4 @@ def run(dates="2024-06-10,2025-03-01"):
 
 
 if __name__ == "__main__":
-    fire.Fire({"run": run})
+    fire.Fire({"run": run, "inspect": inspect})
