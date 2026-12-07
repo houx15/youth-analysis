@@ -24,8 +24,8 @@ KEYWORDS_V1 = [
 ]
 
 # 通义千问：因"千问"仍在词表中，删除它不改变选中结果，仅为词表整洁
-# prompt：与 Twitter 侧同步删除（英文泛用词，噪声大）；中文"提示词"保留
-DROPPED_V2 = ["transformer", "rag", "sora", "通义千问", "prompt"]
+# prompt / 提示词：与 Twitter 侧同步删除（Twitter 不加 prompt，也不用 prompt engineering）
+DROPPED_V2 = ["transformer", "rag", "sora", "通义千问", "prompt", "提示词"]
 
 # NVDA 原计划新增，后决定两个平台都不加（2026-12-07：多为股票讨论）
 ADDED_V2 = ["抵制AI", "反对AI", "奥尔特曼"]
