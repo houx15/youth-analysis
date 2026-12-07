@@ -19,4 +19,4 @@
 source ~/.bashrc
 conda activate opinion
 
-python ai_weibo_pilot.py run --dates "${DATES:-2024-06-10,2025-03-01}"
+python -u ai_weibo_pilot.py run --dates "${DATES:-2024-06-10,2025-03-01}"

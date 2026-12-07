@@ -20,4 +20,4 @@
 source ~/.bashrc
 conda activate opinion
 
-python ai_weibo_extract_v2.py run --date_index "${SLURM_ARRAY_TASK_ID}"
+python -u ai_weibo_extract_v2.py run --date_index "${SLURM_ARRAY_TASK_ID}"
