@@ -1,12 +1,11 @@
 #!/bin/bash
 #SBATCH --job-name=aipilot
-#SBATCH --nodes=1
-#SBATCH --ntasks=1
-#SBATCH --cpus-per-task=2
+#SBATCH --ntasks=2
+#SBATCH --cpus-per-task=16
 #SBATCH --time=4:00:00
-#SBATCH --mem=64G
 #SBATCH --output=job.%j.aipilot.out
-#SBATCH --mail-to=houyx15@gmail.com
+#SBATCH --mail-type=END
+#SBATCH --mail-user=houyx15@gmail.com
 
 # AI关键词 V2 试点检查：在少数几天上统计 region_name（IP属地）取值、V1/V2 词表命中差异、
 # 每词命中数、每用户日发帖量与重复内容分布。只输出聚合计数，不含正文和用户ID。
