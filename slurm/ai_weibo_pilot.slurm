@@ -16,7 +16,7 @@
 #   sbatch slurm/ai_weibo_pilot.slurm
 #   DATES=2024-08-10,2025-01-20 sbatch slurm/ai_weibo_pilot.slurm   # 其他日期（环境变量随作业传入）
 
-
+source ~/.bashrc
 conda activate opinion
 
 python ai_weibo_pilot.py run --dates "${DATES:-2024-06-10,2025-03-01}"
