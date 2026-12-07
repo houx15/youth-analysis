@@ -6,8 +6,6 @@
 #SBATCH --time=4:00:00
 #SBATCH --mem=64G
 #SBATCH --output=job.%j.aipilot.out
-#SBATCH --mail-type=end
-#SBATCH --mail-user=2401111059@stu.pku.edu.cn
 
 # AI关键词 V2 试点检查：在少数几天上统计 region_name（IP属地）取值、V1/V2 词表命中差异、
 # 每词命中数、每用户日发帖量与重复内容分布。只输出聚合计数，不含正文和用户ID。
