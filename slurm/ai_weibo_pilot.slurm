@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=aipilot
-#SBATCH --ntasks=2
+#SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=4:00:00
 #SBATCH --output=job.%j.aipilot.out
@@ -16,9 +16,7 @@
 #   sbatch slurm/ai_weibo_pilot.slurm
 #   DATES=2024-08-10,2025-01-20 sbatch slurm/ai_weibo_pilot.slurm   # 其他日期（环境变量随作业传入）
 
-set -euo pipefail
 
-source ~/miniconda3/etc/profile.d/conda.sh
 conda activate opinion
 
 python ai_weibo_pilot.py run --dates "${DATES:-2024-06-10,2025-03-01}"
