@@ -252,12 +252,24 @@ def inspect_single_date(date_str: str, top_groups: int = 10, top_users: int = 3,
     sora_pattern = re.compile(keyword_regex("sora"))
     cols = ["weibo_id", "user_id", "user_type", "is_retweet", "weibo_content", "time_stamp", "region_name"]
 
+    # 同时写入作业日志与 ai_attitudes/pilot/inspect_{date}.txt（逐行刷新，进程被杀也不丢已写内容）
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    report_path = os.path.join(OUTPUT_DIR, f"inspect_{date_str}.txt")
+    report = open(report_path, "w", encoding="utf-8")
+
+    def say(text=""):
+        print(text, flush=True)
+        report.write(str(text) + "\n")
+        report.flush()
+
+    say(f"正在检查: {date_str}（{len(temp_files)} 个临时文件），输出同时写入 {report_path}")
     parts = []
     for temp_file in temp_files:
         df = pd.read_parquet(temp_file, columns=cols, engine="fastparquet")
         hit = df["weibo_content"].astype(str).str.lower().str.contains(union_pattern, na=False, regex=True)
         cand = df[hit]
         del df
+        say(f"  {os.path.basename(temp_file)}: 初筛 {len(cand)} 条")
         if len(cand):
             parts.append(cand.assign(cleaned=cand["weibo_content"].apply(clean_content).astype(str).str.strip()))
     cand = pd.concat(parts, ignore_index=True).drop_duplicates(subset=["weibo_id"])
@@ -271,7 +283,7 @@ def inspect_single_date(date_str: str, top_groups: int = 10, top_users: int = 3,
         except (TypeError, ValueError):
             return "??:??"
 
-    print(f"\n{'=' * 100}\n{date_str}: V2 帖子 {len(v2)} 条")
+    say(f"\n{'=' * 100}\n{date_str}: V2 帖子 {len(v2)} 条")
 
     long_text = v2[v2["cleaned"].str.len() >= DUP_MIN_CHARS]
     groups = long_text.groupby("cleaned").agg(
@@ -279,24 +291,25 @@ def inspect_single_date(date_str: str, top_groups: int = 10, top_users: int = 3,
         user_types=("user_type", lambda s: {k: int(v) for k, v in s.astype(str).value_counts().head(3).items()}),
         retweet_share=("is_retweet", lambda s: round(float((s.astype(str) == "1").mean()), 2)),
     ).sort_values("n_posts", ascending=False).head(top_groups)
-    print(f"\n--- 重复文本最多的 {top_groups} 组 ---")
+    say(f"\n--- 重复文本最多的 {top_groups} 组 ---")
     for rank, (text, g) in enumerate(groups.iterrows(), 1):
-        print(f"[{rank}] {g.n_posts} 条 / {g.n_users} 个用户 / 带评论转发比例 {g.retweet_share} / user_type {g.user_types}")
-        print(f"    {_short(text, 300)}")
+        say(f"[{rank}] {g.n_posts} 条 / {g.n_users} 个用户 / 带评论转发比例 {g.retweet_share} / user_type {g.user_types}")
+        say(f"    {_short(text, 300)}")
 
     counts = v2.groupby("user_id").size().sort_values(ascending=False).head(top_users)
     for rank, (uid, n) in enumerate(counts.items(), 1):
         posts = v2[v2["user_id"] == uid].sort_values("time_stamp")
         utype = posts["user_type"].astype(str).value_counts().index[0]
         region = posts["region_name"].astype(str).value_counts().index[0]
-        print(f"\n--- 发帖第 {rank} 多的用户：{n} 条，user_type={utype}，IP={region} ---")
+        say(f"\n--- 发帖第 {rank} 多的用户：{n} 条，user_type={utype}，IP={region} ---")
         for _, p in posts.iterrows():
             rt = "转" if str(p.is_retweet) == "1" else "原"
-            print(f"  {when(p.time_stamp)} [{rt}] {_short(p.cleaned)}")
+            say(f"  {when(p.time_stamp)} [{rt}] {_short(p.cleaned)}")
 
-    print(f"\n--- 只命中 sora（V2 删除）的帖子：共 {len(sora_only)} 条，随机 {min(sora_samples, len(sora_only))} 条 ---")
+    say(f"\n--- 只命中 sora（V2 删除）的帖子：共 {len(sora_only)} 条，随机 {min(sora_samples, len(sora_only))} 条 ---")
     for _, p in sora_only.sample(min(sora_samples, len(sora_only)), random_state=0).iterrows():
-        print(f"  {_short(p.cleaned)}")
+        say(f"  {_short(p.cleaned)}")
+    report.close()
 
 
 def inspect(dates="2024-06-10,2025-03-01", top_groups=10, top_users=3, sora_samples=30):
