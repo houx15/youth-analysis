@@ -2,12 +2,10 @@ import pandas as pd
 
 import ai_weibo_clean_v2 as c
 
-LONG = "这是一条足够长的关于人工智能的微博内容"   # >= 10 chars
 
-
-def post(i, user, text="t", date="2024-06-10", ts=None, region="mainland", n=len(LONG), kws="人工智能"):
-    return {"weibo_id": str(i), "user_id": str(user), "file_date": date, "time_stamp": str(ts if ts is not None else i),
-            "region_label": region, "text_hash": text, "cleaned_len": n, "matched_keywords": kws}
+def post(i, user, date="2024-06-10", region="mainland", kws="人工智能"):
+    return {"weibo_id": str(i), "user_id": str(user), "file_date": date, "region_label": region,
+            "matched_keywords": kws}
 
 
 def run(rows):
@@ -20,79 +18,70 @@ def kept(df, m):
     return set(df.loc[m, "weibo_id"])
 
 
-def test_region_rule():
-    df, f, m = run([post(1, "a", "x1"), post(2, "b", "x2", region="hmt"), post(3, "c", "x3", region="unknown"),
-                    post(4, "d", "x4", region="foreign")])
+def test_threshold_is_the_sourced_50_with_20_and_10_variants():
+    assert c.BOT_THRESHOLD == 50 and c.BOT_VARIANTS == (20, 10)
+
+
+def test_region_rule_keeps_mainland_and_hmt_variant_only():
+    df, f, m = run([post(1, "a"), post(2, "b", region="hmt"), post(3, "c", region="unknown"),
+                    post(4, "d", region="foreign")])
     assert kept(df, m["main"]) == {"1"}
     assert kept(df, m["main_plus_hmt"]) == {"1", "2"}
-    assert kept(df, m["main_plus_unknown_ip"]) == {"1", "3"}
     assert kept(df, m["all_v2"]) == {"1", "2", "3", "4"}
+    assert "main_plus_unknown_ip" not in m
 
 
 def test_cross_date_id_dedup_keeps_first():
-    df, f, m = run([post(1, "a", "x1"), post(1, "a", "x1", date="2024-06-20")])
+    df, f, m = run([post(1, "a"), post(1, "a", date="2024-06-20")])
     assert list(f["dup_id"]) == [False, True]
     assert m["all_v2"].sum() == 1
 
 
-def test_same_user_repeat_keeps_earliest_and_ignores_short_text():
-    df, f, m = run([
-        post(1, "a", "same", ts=30), post(2, "a", "same", ts=10), post(3, "a", "same", ts=20),
-        post(4, "a", "short", n=5), post(5, "a", "short", n=5),               # short -> both kept
-        post(6, "a", "same", date="2024-06-20"),                               # other day -> kept
-    ])
-    assert kept(df, m["main"]) == {"2", "4", "5", "6"}
-    assert kept(df, m["main_no_dedup"]) == {"1", "2", "3", "4", "5", "6"}
+def test_no_text_dedup_same_user_same_text_all_kept():
+    # V1 deduped by ID only; identical texts from one user stay (no text_hash rule any more)
+    df, f, m = run([post(i, "a") for i in range(5)])
+    assert m["main"].sum() == 5
 
 
-def test_multi_user_group_needs_three_users_and_keeps_one():
-    two = [post(1, "a", "g2"), post(2, "b", "g2")]                              # 2 users -> both kept
-    three = [post(3, "c", "g3", ts=50), post(4, "d", "g3", ts=40), post(5, "e", "g3", ts=60)]
-    df, f, m = run(two + three)
-    assert kept(df, m["main"]) == {"1", "2", "4"}
-    assert f.set_index("weibo_id").loc[["3", "4", "5"], "in_multi_user_dup_group"].all()
-
-
-def test_multi_user_group_counted_per_day():
-    df, f, m = run([post(1, "a", "g", date="2024-06-10"), post(2, "b", "g", date="2024-06-10"),
-                    post(3, "c", "g", date="2024-06-20")])
-    assert kept(df, m["main"]) == {"1", "2", "3"}
-
-
-def test_bot_threshold_counts_raw_volume_and_drops_whole_user_day():
-    heavy = [post(100 + i, "bot", f"h{i}") for i in range(11)]                # 11 posts -> > 10
-    ok = [post(200 + i, "ok", f"o{i}") for i in range(10)]                     # exactly 10 -> kept
-    other_day = [post(300, "bot", "z", date="2024-06-20")]
+def test_bot_rule_is_at_or_above_threshold_and_drops_whole_user_day():
+    heavy = [post(1000 + i, "bot") for i in range(50)]          # exactly 50 -> bot
+    ok = [post(2000 + i, "ok") for i in range(49)]               # 49 -> kept
+    other_day = [post(3000, "bot", date="2024-06-20")]
     df, f, m = run(heavy + ok + other_day)
     k = kept(df, m["main"])
-    assert not any(i.startswith("1") and len(i) == 3 for i in k)
-    assert {f"{200 + i}" for i in range(10)} <= k and "300" in k
-    assert kept(df, m["main_bot20"]) >= {f"{100 + i}" for i in range(11)}
-    assert not (kept(df, m["main_bot5"]) & {f"{200 + i}" for i in range(10)})
+    assert not k & {str(1000 + i) for i in range(50)}
+    assert {str(2000 + i) for i in range(49)} <= k and "3000" in k
+    assert not kept(df, m["main_bot20"]) & {str(2000 + i) for i in range(49)}
+    assert kept(df, m["main_no_bot_filter"]) >= {str(1000 + i) for i in range(50)}
 
 
-def test_bot_volume_counts_repeats_before_dedup():
-    rows = [post(i, "spam", "same", ts=i) for i in range(11)]
+def test_bot_volume_counts_all_regions_of_the_user_day():
+    rows = [post(i, "u", region="mainland" if i < 5 else "foreign") for i in range(20)]
     df, f, m = run(rows)
-    assert m["main"].sum() == 0                       # 11 copies -> bot, nothing kept
-    assert m["main_bot20"].sum() == 1                 # without bot rule, dedup keeps one
+    assert m["main"].sum() == 5            # 20 < 50
+    assert m["main_bot20"].sum() == 0      # 20 posts that day (any IP) -> bot at 20
 
 
-def test_steps_are_monotone_and_end_at_main():
-    rows = ([post(1, "a", "x1"), post(1, "a", "x1", date="2024-06-20"), post(2, "b", "x2", region="unknown"),
-             post(3, "c", "r"), post(4, "c", "r"), post(5, "d", "g"), post(6, "e", "g"), post(7, "f", "g")]
-            + [post(100 + i, "bot", f"h{i}") for i in range(11)])
+def test_steps_record_each_drop_and_end_at_main():
+    rows = ([post(1, "a"), post(1, "a", date="2024-06-20"), post(2, "b", region="unknown"),
+             post(3, "c", region="hmt"), post(4, "d", region="foreign"), post(5, "e")]
+            + [post(100 + i, "bot") for i in range(50)])
     df, f, m = run(rows)
-    st = c.steps(f).loc["TOTAL"]
-    vals = list(st.values)
-    assert vals == sorted(vals, reverse=True)
-    assert st["after_bot_filter"] == m["main"].sum()
-    assert list(st.values) == [19, 18, 17, 16, 14, 3]
+    st = c.steps(f, {"2024-06-10": 57, "2024-06-20": 1})
+    t = st.loc["TOTAL"]
+    assert t["raw_before_within_date_id_dedup"] == 58
+    assert t["after_within_date_id_dedup"] == 56
+    assert t["after_cross_date_id_dedup"] == 55
+    assert (t["dropped_ip_unknown"], t["dropped_ip_hmt"], t["dropped_ip_foreign"]) == (1, 1, 1)
+    assert t["after_mainland_ip"] == 52
+    assert t["dropped_bot"] == 50
+    assert t["after_bot_filter_main"] == m["main"].sum() == 2
+    assert t["after_cross_date_id_dedup"] - t[["dropped_ip_hmt", "dropped_ip_unknown", "dropped_ip_foreign"]].sum() == t["after_mainland_ip"]
 
 
 def test_keyword_counts_matching_and_sole():
-    df = pd.DataFrame([post(1, "a", "x1", kws="人工智能|deepseek"), post(2, "b", "x2", kws="deepseek"),
-                       post(3, "c", "x3", kws="chatgpt", region="foreign")])
+    df = pd.DataFrame([post(1, "a", kws="人工智能|deepseek"), post(2, "b", kws="deepseek"),
+                       post(3, "c", kws="chatgpt", region="foreign")])
     f = c.build_flags(df)
     m = c.masks(f)
     kc = c.keyword_counts(df["matched_keywords"], {"all_v2": m["all_v2"], "main": m["main"]}).set_index("keyword")
