@@ -88,3 +88,17 @@ def test_keyword_counts_matching_and_sole():
     assert kc.loc["deepseek", "all_v2_matching"] == 2 and kc.loc["deepseek", "all_v2_only_this_keyword"] == 1
     assert kc.loc["chatgpt", "all_v2_matching"] == 1 and kc.loc["chatgpt", "main_matching"] == 0
     assert set(c.KEYWORDS_V2) <= set(kc.index)
+
+
+def test_export_variant_no_bot_filter_adds_only_bot_posts(tmp_path):
+    inp, out = tmp_path / "in", tmp_path / "out"
+    inp.mkdir()
+    bot = [post(100 + i, "bot") for i in range(50)]
+    rows = bot + [post(1, "a"), post(2, "b", region="foreign"), post(3, "c", date="2024-06-20")]
+    for d, part in pd.DataFrame(rows).groupby("file_date"):
+        part.drop(columns=["file_date"]).to_parquet(inp / f"{d}.parquet", engine="fastparquet", index=False)
+    c.export_variant("main_no_bot_filter", input_dir=str(inp), output_dir=str(out))
+    got = pd.concat([pd.read_parquet(p, engine="fastparquet") for p in sorted((out / "main_no_bot_filter").glob("*.parquet"))])
+    assert set(got["weibo_id"]) == {"1", "3"} | {str(100 + i) for i in range(50)}
+    assert "file_date" not in got.columns
+    assert not (out / "main").exists()

@@ -18,6 +18,7 @@
 
 输出：
     ai_attitudes/ai_weibo_clean_v2/main/{file_date}.parquet   主样本（列与输入相同），给打标签流程用
+    ai_attitudes/ai_weibo_clean_v2/main_no_bot_filter/{file_date}.parquet   不做机器人过滤（稳健性检验）
     ai_attitudes/ai_weibo_clean_v2/flags.parquet              每条帖子的标记（weibo_id, file_date, 各规则），
                                                                用于标注后按任意变体筛选
     ai_attitudes/ai_weibo_clean_v2/report/
@@ -30,6 +31,7 @@
 
 用法:
     python ai_weibo_clean_v2.py run
+    python ai_weibo_clean_v2.py export_variant --name main_no_bot_filter   # 只补写一个变体目录
 """
 
 import glob
@@ -49,6 +51,7 @@ OUTPUT_DIR = "ai_attitudes/ai_weibo_clean_v2"
 BOT_THRESHOLD = 50              # 主样本：用户当天 AI 帖子数 >= 50 视为疑似机器人（Howard & Kollanyi 2016）
 BOT_VARIANTS = (20, 10)         # 稳健性变体
 REGIONS_DROPPED = ("hmt", "unknown", "foreign")
+VARIANT_DIRS = ("main_no_bot_filter",)  # 除 main/ 外也按日期写出的变体（稳健性检验用）
 
 
 def build_flags(df: pd.DataFrame) -> pd.DataFrame:
@@ -123,13 +126,36 @@ def git_version():
         return {"git_sha": None, "dirty": None}
 
 
-def run(input_dir: str = INPUT_DIR, output_dir: str = OUTPUT_DIR):
+def write_variant(df: pd.DataFrame, mask: pd.Series, out_dir: str):
+    """按日期写出某个变体的帖子（列与输入相同），供打标签和聚合流程读取"""
+    os.makedirs(out_dir, exist_ok=True)
+    for date, part in df[mask].groupby("file_date"):
+        out = os.path.join(out_dir, f"{date}.parquet")
+        part.drop(columns=["file_date"]).to_parquet(out + ".tmp", engine="fastparquet", index=False, compression="gzip")
+        os.replace(out + ".tmp", out)
+
+
+def load(input_dir: str) -> pd.DataFrame:
     files = sorted(glob.glob(os.path.join(input_dir, "*.parquet")))
     print(f"读取 {len(files)} 个日期文件")
-    df = pd.concat(
+    return pd.concat(
         [pd.read_parquet(p, engine="fastparquet").assign(file_date=os.path.basename(p)[:-len(".parquet")]) for p in files],
         ignore_index=True,
     )
+
+
+def export_variant(name: str = "main_no_bot_filter", input_dir: str = INPUT_DIR, output_dir: str = OUTPUT_DIR):
+    """只写出一个变体目录（不改动 main/、flags、report）。例：不做机器人过滤的稳健性检验"""
+    df = load(input_dir)
+    keep = masks(build_flags(df))
+    write_variant(df, keep[name], os.path.join(output_dir, name))
+    print(f"{name}: {int(keep[name].sum())} 条，{df.loc[keep[name], 'user_id'].nunique()} 个用户；"
+          f"比 main 多 {int((keep[name] & ~keep['main']).sum())} 条")
+
+
+def run(input_dir: str = INPUT_DIR, output_dir: str = OUTPUT_DIR):
+    files = sorted(glob.glob(os.path.join(input_dir, "*.parquet")))
+    df = load(input_dir)
     before = {}
     for d in df["file_date"].unique():
         mp = os.path.join(input_dir, f"manifest_{d}.json")
@@ -139,12 +165,9 @@ def run(input_dir: str = INPUT_DIR, output_dir: str = OUTPUT_DIR):
     f = build_flags(df)
     keep = masks(f)
 
-    os.makedirs(os.path.join(output_dir, "main"), exist_ok=True)
+    for name in ("main",) + VARIANT_DIRS:
+        write_variant(df, keep[name], os.path.join(output_dir, name))
     os.makedirs(os.path.join(output_dir, "report"), exist_ok=True)
-    for date, part in df[keep["main"]].groupby("file_date"):
-        out = os.path.join(output_dir, "main", f"{date}.parquet")
-        part.drop(columns=["file_date"]).to_parquet(out + ".tmp", engine="fastparquet", index=False, compression="gzip")
-        os.replace(out + ".tmp", out)
     f.to_parquet(os.path.join(output_dir, "flags.parquet"), engine="fastparquet", index=False)
 
     rep = os.path.join(output_dir, "report")
@@ -178,4 +201,4 @@ def run(input_dir: str = INPUT_DIR, output_dir: str = OUTPUT_DIR):
 
 
 if __name__ == "__main__":
-    fire.Fire({"run": run})
+    fire.Fire({"run": run, "export_variant": export_variant})
